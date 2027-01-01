@@ -1,7 +1,7 @@
 # riffle
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Manual](https://img.shields.io/badge/manual-English%20%7C%20Chinese-purple)](doc/manual.pdf)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![English and Chinese manuals](https://img.shields.io/badge/manual-English%20%7C%20Chinese-purple)](doc/manual.pdf)
 
 Reflow content into new margins in the middle of a page.
 

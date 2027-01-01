@@ -6,23 +6,23 @@
 // API.
 
 #import "content.typ": (
-  _is-block-close,
-  _is-block-open,
-  _is-close-marker,
-  _is-marker,
-  _is-open-marker,
-  _is-space-unit,
-  _is-styled-close,
-  _is-styled-open,
-  _is-styled-text,
-  _join,
-  _open-frames,
-  _transparent,
-  _wrap-frame,
+  is-block-close,
+  is-block-open,
+  is-close-marker,
+  is-marker,
+  is-open-marker,
+  is-space-unit,
+  is-styled-close,
+  is-styled-open,
+  is-styled-text,
+  join-units,
+  open-frames,
+  transparent,
+  wrap-frame,
 )
 
 // Resolve a relative length (ratio + length) against a base length.
-#let _resolve-rel(value, base) = {
+#let resolve-rel(value, base) = {
   let value = 0% + 0pt + value
   value.ratio * base + value.length.to-absolute()
 }
@@ -30,7 +30,7 @@
 // Extract horizontal page margin dictionary when `margin` can be determined
 // statically outside `context`, or `none` when it depends on ambient page
 // settings (e.g. `"symmetric"`, `auto`, or an incomplete dictionary).
-#let _static-horizontal-margin(margin) = {
+#let static-horizontal-margin(margin) = {
   if type(margin) in (length, ratio, relative) {
     return (left: margin, right: margin)
   }
@@ -52,7 +52,7 @@
   none
 }
 
-#let _get-padding(pad-required, pn) = {
+#let get-padding(pad-required, pn) = {
   let (padl, padr) = if "inside" in pad-required {
     if calc.odd(pn) { (pad-required.inside, pad-required.outside) } else {
       (pad-required.outside, pad-required.inside)
@@ -63,11 +63,11 @@
   pad.with(left: -padl - pad-required.left, right: -padr - pad-required.right, rest: 0pt)
 }
 
-#let _calc-content-dims(margin) = {
+#let calc-content-dims(margin) = {
   let page-margin = if type(page.margin) == dictionary { page.margin } else { (x: page.margin, y: page.margin) }
   let dims = (width: page.width, height: page.height)
   let auto-margin = (2.5 / 21) * calc.min(dims.width, dims.height)
-  let resolve-dim(val, base) = if val == auto { auto-margin } else { _resolve-rel(val, base) }
+  let resolve-dim(val, base) = if val == auto { auto-margin } else { resolve-rel(val, base) }
 
   let current-x = if "inside" in page-margin {
     (
@@ -141,49 +141,49 @@
   return (current-y, target-margin, pad-required, width)
 }
 
-#let _is-para-break(u) = type(u) == content and u.func() == parbreak
+#let is-para-break(u) = type(u) == content and u.func() == parbreak
 
 // Invisible/spacing units that carry no inline text of their own when scanning
 // chunk boundaries.
-#let _is-ignorable-unit(u) = {
+#let is-ignorable-unit(u) = {
   if type(u) != content { return false }
   let f = u.func()
   let rf = repr(f)
   if f == parbreak or f == metadata or f == v or rf == "space" or rf == "counter-update" or rf == "state-update" {
     return true
   }
-  if _is-space-unit(u) { return true }
+  if is-space-unit(u) { return true }
   if rf == "sequence" {
-    return u.children.all(_is-ignorable-unit)
+    return u.children.all(is-ignorable-unit)
   }
   false
 }
 
 // Whether a unit is (or ends with) a heading or sticky block that must not be
 // orphaned at the bottom of a column or page.
-#let _is-sticky-unit(u) = {
+#let is-sticky-unit(u) = {
   if type(u) != content { return false }
   let f = u.func()
   if f == heading { return true }
   if f == block {
     if u.at("sticky", default: false) { return true }
     if u.has("body") and u.at("body", default: none) != none {
-      return _is-sticky-unit(u.body)
+      return is-sticky-unit(u.body)
     }
     return false
   }
-  if _is-styled-text(u) {
-    return _is-sticky-unit(u.child)
+  if is-styled-text(u) {
+    return is-sticky-unit(u.child)
   }
-  if (f in _transparent or f in (pad, box)) and u.has("body") {
-    return _is-sticky-unit(u.body)
+  if (f in transparent or f in (pad, box)) and u.has("body") {
+    return is-sticky-unit(u.body)
   }
   if repr(f) == "sequence" {
     let i = u.children.len() - 1
-    while i >= 0 and _is-ignorable-unit(u.children.at(i)) {
+    while i >= 0 and is-ignorable-unit(u.children.at(i)) {
       i -= 1
     }
-    if i >= 0 { return _is-sticky-unit(u.children.at(i)) }
+    if i >= 0 { return is-sticky-unit(u.children.at(i)) }
     return false
   }
   false
@@ -191,14 +191,14 @@
 
 // Whether a unit ends a block, in which case the next chunk is a fresh
 // paragraph rather than a continuation.
-#let _ends-block(u) = {
-  if _is-block-close(u) { return true }
+#let ends-block(u) = {
+  if is-block-close(u) { return true }
   if type(u) != content { return false }
   let f = u.func()
   if repr(f) == "sequence" {
     let ch = u.children
     if ch.len() == 0 { return false }
-    return _ends-block(ch.last())
+    return ends-block(ch.last())
   }
   if f == parbreak { return true }
   if f in (figure, heading, block, list, enum, terms, table, quote, grid, stack, columns) {
@@ -210,14 +210,14 @@
 
 // Whether a unit starts a new block/paragraph, so the preceding chunk does not
 // continue into it.
-#let _starts-block(u) = {
-  if _is-block-open(u) { return true }
+#let starts-block(u) = {
+  if is-block-open(u) { return true }
   if type(u) != content { return false }
   let f = u.func()
   if repr(f) == "sequence" {
     let ch = u.children
     if ch.len() == 0 { return false }
-    return _starts-block(ch.first())
+    return starts-block(ch.first())
   }
   if f == parbreak { return true }
   if f in (figure, heading, block, list, enum, terms, table, quote, grid, stack, columns) {
@@ -227,12 +227,12 @@
   false
 }
 
-#let _ends-block-before(units, idx) = {
+#let ends-block-before(units, idx) = {
   let i = idx - 1
   while i >= 0 {
     let u = units.at(i)
-    if _is-block-close(u) { return true }
-    if _is-styled-close(u) or _is-open-marker(u) {
+    if is-block-close(u) { return true }
+    if is-styled-close(u) or is-open-marker(u) {
       i -= 1
       continue
     }
@@ -244,17 +244,17 @@
         continue
       }
     }
-    return _ends-block(u)
+    return ends-block(u)
   }
   true
 }
 
-#let _starts-block-at(units, idx) = {
+#let starts-block-at(units, idx) = {
   let i = idx
   while i < units.len() {
     let u = units.at(i)
-    if _is-block-open(u) { return true }
-    if _is-styled-open(u) or _is-close-marker(u) {
+    if is-block-open(u) { return true }
+    if is-styled-open(u) or is-close-marker(u) {
       i += 1
       continue
     }
@@ -266,23 +266,23 @@
         continue
       }
     }
-    return _starts-block(u)
+    return starts-block(u)
   }
   true
 }
 
 // Whether `units` contains any real content beyond pure whitespace, parbreaks,
 // and frame markers.
-#let _has-visible-content(units) = units.any(u => {
-  if _is-marker(u) { return false }
-  if _is-space-unit(u) or _is-para-break(u) { return false }
+#let has-visible-content(units) = units.any(u => {
+  if is-marker(u) { return false }
+  if is-space-unit(u) or is-para-break(u) { return false }
   true
 })
 
 // Trim trailing sticky elements (headings, sticky blocks) and dangling
 // open-frame markers from `units.slice(0, k)` when more content follows after
 // index `k`.
-#let _trim-trailing-sticky(units, k) = {
+#let trim-trailing-sticky(units, k) = {
   let cur = k
   while cur > 0 {
     // Drop any dangling open-frame markers at the end of the prefix so we
@@ -291,10 +291,10 @@
     let last-open = none
     while i >= 0 {
       let u = units.at(i)
-      if _is-open-marker(u) {
+      if is-open-marker(u) {
         last-open = i
         i -= 1
-      } else if _is-ignorable-unit(u) {
+      } else if is-ignorable-unit(u) {
         i -= 1
       } else {
         break
@@ -310,13 +310,13 @@
     let j = cur - 1
     while j >= 0 {
       let u = units.at(j)
-      if _is-ignorable-unit(u) or _is-close-marker(u) {
+      if is-ignorable-unit(u) or is-close-marker(u) {
         j -= 1
       } else {
         break
       }
     }
-    if j >= 0 and _is-sticky-unit(units.at(j)) {
+    if j >= 0 and is-sticky-unit(units.at(j)) {
       cur = j
     } else {
       break
@@ -325,13 +325,13 @@
   cur
 }
 
-#let _columns-width(fields, width) = {
+#let columns-width(fields, width) = {
   let count = fields.at("count", default: 2)
-  let gutter = _resolve-rel(fields.at("gutter", default: 4%), width)
+  let gutter = resolve-rel(fields.at("gutter", default: 4%), width)
   (width - (count - 1) * gutter) / count
 }
 
-#let _get-fli() = {
+#let get-fli() = {
   let fli = par.first-line-indent
   let amt = if type(fli) == dictionary { fli.amount } else { fli }
   let all = type(fli) == dictionary and fli.at("all", default: false)
@@ -340,12 +340,12 @@
 
 // Parse flat units containing frame markers into a nested tree of leaf units
 // and block/styled container nodes.
-#let _parse-chunk-tree(units) = {
+#let parse-chunk-tree(units) = {
   let stack = ((children: ()),)
   for u in units {
-    if _is-open-marker(u) {
+    if is-open-marker(u) {
       stack.push((frame: u, children: ()))
-    } else if _is-close-marker(u) {
+    } else if is-close-marker(u) {
       if stack.len() > 1 {
         let top = stack.pop()
         stack.last().children.push(top)
@@ -361,11 +361,11 @@
   stack.at(0).children
 }
 
-#let _render-chunk-nodes(nodes, amt, all, cont, fill-last) = {
+#let render-chunk-nodes(nodes, amt, all, cont, fill-last) = {
   let segs = ()
   let cur = ()
   let flush-cur(segs, cur) = {
-    if cur.len() > 0 and not cur.all(_is-space-unit) {
+    if cur.len() > 0 and not cur.all(is-space-unit) {
       segs.push(cur)
     }
     segs
@@ -375,7 +375,7 @@
       segs = flush-cur(segs, cur)
       cur = ()
       segs.push(node)
-    } else if _is-para-break(node) {
+    } else if is-para-break(node) {
       segs = flush-cur(segs, cur)
       cur = ()
     } else {
@@ -390,14 +390,14 @@
     let is-last = j == segs.len() - 1
     if j > 0 { out += parbreak() }
     if type(seg) == dictionary {
-      let inner = _render-chunk-nodes(
+      let inner = render-chunk-nodes(
         seg.children,
         amt,
         all,
         if is-first { cont } else { false },
         if is-last { fill-last } else { false },
       )
-      out += _wrap-frame(seg.frame, inner)
+      out += wrap-frame(seg.frame, inner)
     } else {
       let para = seg
       if is-last and fill-last {
@@ -419,15 +419,15 @@
 // own isolated box (a grid cell), paragraphs must get their first-line indent
 // explicitly: `columns`/`block`/`grid` do not apply the ambient
 // `first-line-indent` to the first paragraph of their content.
-#let _chunk-content(units, cont, fill-last: false) = {
-  let (amt, all) = _get-fli()
-  let out = if units.any(_is-marker) {
-    _render-chunk-nodes(_parse-chunk-tree(units), amt, all, cont, fill-last)
+#let chunk-content(units, cont, fill-last: false) = {
+  let (amt, all) = get-fli()
+  let out = if units.any(is-marker) {
+    render-chunk-nodes(parse-chunk-tree(units), amt, all, cont, fill-last)
   } else {
     let paras = ()
     let cur = ()
     for u in units {
-      if _is-para-break(u) {
+      if is-para-break(u) {
         paras.push(cur)
         cur = ()
       } else {
@@ -451,13 +451,13 @@
         amt
       }
       if ind != 0pt { built += h(ind) }
-      built += _join(para)
+      built += join-units(para)
     }
     built
   }
   // Disable the ambient first-line indent so that the measured height matches
   // the rendered height: the indentation above is added explicitly as `h(ind)`,
-  // and `_page-block` also neutralises the ambient indent. Without this, the
+  // and `page-block` also neutralises the ambient indent. Without this, the
   // ambient indent is counted twice during measurement, which overestimates the
   // height and leaves the last column short of the bottom.
   {
@@ -475,10 +475,10 @@
 // figures, plots, ...) this costs a lot of time and memory. Grow the prefix
 // exponentially until it overflows instead, then binary-search only inside
 // that (one-page-sized) range.
-#let _cut-chunk(units, width, avail, cont) = {
+#let cut-chunk(units, width, avail, cont) = {
   let n = units.len()
   if n == 0 { return 0 }
-  let h(k) = measure(_chunk-content(units.slice(0, k), cont), width: width).height
+  let h(k) = measure(chunk-content(units.slice(0, k), cont), width: width).height
 
   let lo = 0
   let hi = 1
@@ -497,7 +497,7 @@
   lo
 }
 
-#let _page-split(
+#let page-split(
   params,
   units,
   width,
@@ -511,7 +511,7 @@
     units = units.slice(0, calc.min(units.len(), max-units))
   }
   let count = params.at("count", default: 2)
-  let colw = _columns-width(params, width)
+  let colw = columns-width(params, width)
   // Fit one column at a time. Each chunk is placed in its own isolated box, so
   // its measured height matches its rendered height; filling every box to the
   // available height keeps the columns flush at the bottom.
@@ -519,23 +519,23 @@
   let used = 0
   for i in range(count) {
     if used >= units.len() { break }
-    let open = if used > 0 { _open-frames(units.slice(0, used)) } else { () }
+    let open = if used > 0 { open-frames(units.slice(0, used)) } else { () }
     let open-n = open.len()
     let col-cont = if i == 0 {
       cont
     } else if used == 0 {
       false
     } else {
-      not _ends-block-before(units, used) and not _starts-block-at(units, used)
+      not ends-block-before(units, used) and not starts-block-at(units, used)
     }
     let col-units = open + units.slice(used)
-    let raw-k = _cut-chunk(col-units, colw, avail, col-cont)
+    let raw-k = cut-chunk(col-units, colw, avail, col-cont)
     let k = raw-k
     let delta = calc.max(0, k - open-n)
     // Prevent orphan headings / sticky blocks and dangling open markers
     // whenever more content follows after this column.
     if delta > 0 and used + delta < full-units.len() {
-      let trimmed = _trim-trailing-sticky(col-units, k)
+      let trimmed = trim-trailing-sticky(col-units, k)
       delta = calc.max(0, trimmed - open-n)
       k = open-n + delta
     }
@@ -545,12 +545,12 @@
         // consumed real content, otherwise advance past leading open markers
         // and at least one real unit.
         let raw-delta = calc.max(0, raw-k - open-n)
-        let has-real = raw-delta > 0 and units.slice(0, raw-delta).any(u => not _is-marker(u))
+        let has-real = raw-delta > 0 and units.slice(0, raw-delta).any(u => not is-marker(u))
         if has-real {
           delta = raw-delta
         } else {
           let min-d = 0
-          while min-d < units.len() and (_is-open-marker(units.at(min-d)) or _is-ignorable-unit(units.at(min-d))) {
+          while min-d < units.len() and (is-open-marker(units.at(min-d)) or is-ignorable-unit(units.at(min-d))) {
             min-d += 1
           }
           delta = calc.min(units.len(), min-d + 1)
@@ -572,25 +572,25 @@
     let fill = (
       end > 0
         and end < full-units.len()
-        and not _ends-block-before(full-units, end)
-        and not _starts-block-at(full-units, end)
+        and not ends-block-before(full-units, end)
+        and not starts-block-at(full-units, end)
     )
-    chunks.push(_chunk-content(spec.col-units, spec.cont, fill-last: fill))
+    chunks.push(chunk-content(spec.col-units, spec.cont, fill-last: fill))
   }
   (chunks: chunks, consumed: used)
 }
 
 // Emit the fitted chunks as a fixed-height `grid` block, optionally followed by
 // a footnote area.
-#let _page-block(params, chunks, width, avail, area: none, reserve: 0pt) = {
+#let page-block(params, chunks, width, avail, area: none, reserve: 0pt) = {
   let count = params.at("count", default: 2)
-  let colw = _columns-width(params, width)
-  let gutter = _resolve-rel(params.at("gutter", default: 4%), width)
+  let colw = columns-width(params, width)
+  let gutter = resolve-rel(params.at("gutter", default: 4%), width)
   let cells = ()
   for i in range(count) {
     let c = if i < chunks.len() { chunks.at(i) } else { [] }
     cells.push({
-      // Disable the ambient first-line indent; `_chunk-content` controls it explicitly per paragraph (otherwise paragraphs would be indented twice, and continuation paragraphs would be indented wrongly).
+      // Disable the ambient first-line indent; `chunk-content` controls it explicitly per paragraph (otherwise paragraphs would be indented twice, and continuation paragraphs would be indented wrongly).
       set par(first-line-indent: 0em)
       c
     })

@@ -4,49 +4,49 @@
 // spaces) so that the flow functions can measure and redistribute it. These
 // helpers are shared by all flow functions and are not part of the public API.
 
-#let _re-han = regex("^\p{script=Han}$")
+#let re-han = regex("^\p{script=Han}$")
 
 
-#let _lead-punct = "（【《〈「『〔［｛“‘"
-#let _trail-punct = "），、。；：？！》】〉」』〕］｝”’…—"
+#let lead-punct = "（【《〈「『〔［｛“‘"
+#let trail-punct = "），、。；：？！》】〉」』〕］｝”’…—"
 
-#let _is-han(c) = c != "" and c.matches(_re-han).len() > 0
+#let is-han(c) = c != "" and c.matches(re-han).len() > 0
 
-#let _is-lead(c) = c != "" and _lead-punct.contains(c)
+#let is-lead(c) = c != "" and lead-punct.contains(c)
 
-#let _is-trail(c) = c != "" and _trail-punct.contains(c)
+#let is-trail(c) = c != "" and trail-punct.contains(c)
 
-#let _is-space(c) = c in (" ", "　", "\t", "\u{00A0}")
+#let is-space(c) = c in (" ", "　", "\t", "\u{00A0}")
 
-#let _space = [ ]
+#let space-unit = [ ]
 
-#let _all-ascii-space(s) = s != "" and s.clusters().all(c => c == " ")
+#let all-ascii-space(s) = s != "" and s.clusters().all(c => c == " ")
 
 // Elements that are transparently unwrapped when splitting styled text.
-#let _transparent = (emph, strong, underline, overline, strike, highlight, smallcaps, sub, super, link, align)
+#let transparent = (emph, strong, underline, overline, strike, highlight, smallcaps, sub, super, link, align)
 
-#let _is-styled-text(cont) = type(cont) == content and cont.has("child") and cont.has("styles")
+#let is-styled-text(cont) = type(cont) == content and cont.has("child") and cont.has("styles")
 
 // Internal frame markers used to split breakable `block` and multi-block
 // `styled` containers across columns and pages while preserving their styling.
-#let _is-block-open(u) = type(u) == dictionary and u.at("_riffle", default: none) == "block-open"
-#let _is-block-close(u) = type(u) == dictionary and u.at("_riffle", default: none) == "block-close"
-#let _is-styled-open(u) = type(u) == dictionary and u.at("_riffle", default: none) == "styled-open"
-#let _is-styled-close(u) = type(u) == dictionary and u.at("_riffle", default: none) == "styled-close"
-#let _is-open-marker(u) = _is-block-open(u) or _is-styled-open(u)
-#let _is-close-marker(u) = _is-block-close(u) or _is-styled-close(u)
-#let _is-marker(u) = type(u) == dictionary and "_riffle" in u
+#let is-block-open(u) = type(u) == dictionary and u.at("_riffle", default: none) == "block-open"
+#let is-block-close(u) = type(u) == dictionary and u.at("_riffle", default: none) == "block-close"
+#let is-styled-open(u) = type(u) == dictionary and u.at("_riffle", default: none) == "styled-open"
+#let is-styled-close(u) = type(u) == dictionary and u.at("_riffle", default: none) == "styled-close"
+#let is-open-marker(u) = is-block-open(u) or is-styled-open(u)
+#let is-close-marker(u) = is-block-close(u) or is-styled-close(u)
+#let is-marker(u) = type(u) == dictionary and "_riffle" in u
 
-#let _is-space-unit(u) = {
+#let is-space-unit(u) = {
   if type(u) != content { return false }
   if repr(u.func()) == "space" { return true }
-  if u.func() == text and u.has("text") and type(u.text) == str and _all-ascii-space(u.text) {
+  if u.func() == text and u.has("text") and type(u.text) == str and all-ascii-space(u.text) {
     return true
   }
   false
 }
 
-#let _is-splittable-block(cont) = {
+#let is-splittable-block(cont) = {
   if type(cont) != content or cont.func() != block { return false }
   if not cont.has("body") or cont.at("body", default: none) == none { return false }
   if cont.at("breakable", default: true) == false { return false }
@@ -56,8 +56,8 @@
   true
 }
 
-#let _has-block-unit(units) = units.any(u => {
-  if _is-open-marker(u) { return true }
+#let has-block-unit(units) = units.any(u => {
+  if is-open-marker(u) { return true }
   if type(u) != content { return false }
   let f = u.func()
   if f in (parbreak, figure, heading, block, list, enum, terms, table, quote, grid, stack, columns) {
@@ -67,7 +67,7 @@
   false
 })
 
-#let _wrap-frame(frame, inner) = {
+#let wrap-frame(frame, inner) = {
   let out = if frame._riffle == "block-open" {
     block(..frame.fields, inner)
   } else {
@@ -79,14 +79,14 @@
 
 // Compute the stack of frames that remain open after consuming `units`, with
 // labels cleared so continuation halves never duplicate labels.
-#let _open-frames(units) = {
+#let open-frames(units) = {
   let open = ()
   for u in units {
-    if _is-open-marker(u) {
+    if is-open-marker(u) {
       let cont = u
       cont.insert("label", none)
       open.push(cont)
-    } else if _is-close-marker(u) {
+    } else if is-close-marker(u) {
       if open.len() > 0 { let _ = open.pop() }
     }
   }
@@ -95,20 +95,20 @@
 
 // Extract the plain text of a unit, or `none` when the unit is not simple
 // styled text. Used to detect all-lead/all-trail units for punctuation gluing.
-#let _unit-text(u) = {
+#let unit-text(u) = {
   if type(u) == str { return u }
   if type(u) != content { return none }
   if u.has("text") {
     let t = u.text
     if type(t) == str { return t }
-    return _unit-text(t)
+    return unit-text(t)
   }
-  if _is-styled-text(u) { return _unit-text(u.child) }
-  if u.func() in _transparent and u.has("body") { return _unit-text(u.body) }
+  if is-styled-text(u) { return unit-text(u.child) }
+  if u.func() in transparent and u.has("body") { return unit-text(u.body) }
   if repr(u.func()) == "sequence" {
     let s = ""
     for child in u.children {
-      let cs = _unit-text(child)
+      let cs = unit-text(child)
       if cs == none { return none }
       s += cs
     }
@@ -117,23 +117,23 @@
   none
 }
 
-#let _all-lead(u) = {
-  let s = _unit-text(u)
-  s != none and s != "" and s.clusters().all(_is-lead)
+#let all-lead(u) = {
+  let s = unit-text(u)
+  s != none and s != "" and s.clusters().all(is-lead)
 }
 
-#let _all-trail(u) = {
-  let s = _unit-text(u)
-  s != none and s != "" and s.clusters().all(_is-trail)
+#let all-trail(u) = {
+  let s = unit-text(u)
+  s != none and s != "" and s.clusters().all(is-trail)
 }
 
 // Merge leading/trailing punctuation into neighbouring units so that a unit is
 // never split between a punctuation mark and the character it belongs to.
-#let _glue(units) = {
+#let glue(units) = {
   let out = ()
   let pending = none
   for u in units {
-    if _is-marker(u) {
+    if is-marker(u) {
       if pending != none {
         out.push(pending)
         pending = none
@@ -145,9 +145,9 @@
       u = pending + u
       pending = none
     }
-    if _all-lead(u) {
+    if all-lead(u) {
       pending = u
-    } else if _all-trail(u) and out.len() > 0 and not _is-marker(out.last()) {
+    } else if all-trail(u) and out.len() > 0 and not is-marker(out.last()) {
       let i = out.len() - 1
       let merged = out.at(i) + u
       out = out.slice(0, i)
@@ -162,22 +162,22 @@
   out
 }
 
-#let _split-string(s) = {
+#let split-string(s) = {
   let tokens = ()
   let current = ""
   for c in s.clusters() {
-    if _is-han(c) or _is-lead(c) or _is-trail(c) {
+    if is-han(c) or is-lead(c) or is-trail(c) {
       if current != "" {
         tokens.push(current)
         current = ""
       }
       tokens.push(c)
-    } else if _is-space(c) {
+    } else if is-space(c) {
       if current != "" {
         tokens.push(current)
         current = ""
       }
-      if tokens.len() == 0 or not _all-ascii-space(tokens.last()) {
+      if tokens.len() == 0 or not all-ascii-space(tokens.last()) {
         tokens.push(c)
       }
     } else {
@@ -187,11 +187,11 @@
   if current != "" {
     tokens.push(current)
   }
-  _glue(tokens).map(t => {
+  glue(tokens).map(t => {
     if type(t) != str {
       t
-    } else if _all-ascii-space(t) {
-      _space
+    } else if all-ascii-space(t) {
+      space-unit
     } else {
       text(t)
     }
@@ -200,7 +200,7 @@
 
 // Rebuild a styled element from its split body. Labels are not constructor
 // arguments and are moved to the rebuilt element.
-#let _rebuild-body(func, fields, inner) = {
+#let rebuild-body(func, fields, inner) = {
   let lbl = if "label" in fields { fields.remove("label") } else { none }
   let out = if func == link {
     let dest = fields.remove("dest")
@@ -214,18 +214,18 @@
   if lbl == none { out } else { [#out#label(str(lbl))] }
 }
 
-#let _split-text-element(cont, split) = {
+#let split-text-element(cont, split) = {
   let func = cont.func()
   let fields = cont.fields()
   let lbl = if "label" in fields { fields.remove("label") } else { none }
   let pieces = if cont.has("text") {
     let inner = fields.remove("text")
-    let pieces = if type(inner) == str { _split-string(inner) } else { split(inner) }
+    let pieces = if type(inner) == str { split-string(inner) } else { split(inner) }
     if fields.len() == 0 { pieces } else { pieces.map(p => func(..fields, p)) }
   } else {
     let inner = fields.remove("child")
     let styles = fields.remove("styles")
-    let pieces = if type(inner) == str { _split-string(inner) } else { split(inner) }
+    let pieces = if type(inner) == str { split-string(inner) } else { split(inner) }
     pieces.map(p => func(p, styles, ..fields))
   }
   // Keep the label on the last piece so its position is preserved.
@@ -234,14 +234,14 @@
   }
 }
 
-#let _split-wrapper(cont, split) = {
+#let split-wrapper(cont, split) = {
   let func = cont.func()
   let fields = cont.fields()
   let inner = fields.remove("body")
   let lbl = if "label" in fields { fields.remove("label") } else { none }
   let raw = split(inner)
-  if raw.any(_is-marker) { return (cont,) }
-  let pieces = raw.map(p => _rebuild-body(func, fields, p))
+  if raw.any(is-marker) { return (cont,) }
+  let pieces = raw.map(p => rebuild-body(func, fields, p))
   if lbl == none or pieces.len() == 0 { pieces } else {
     pieces.slice(0, pieces.len() - 1) + ([#pieces.last()#label(str(lbl))],)
   }
@@ -252,31 +252,31 @@
 /// order to break content at the right places.
 ///
 /// -> array
-#let _split-units(cont) = {
+#let split-units(cont) = {
   if type(cont) == str {
-    return _split-string(cont)
+    return split-string(cont)
   }
   if type(cont) != content {
     return (cont,)
   }
   let func = cont.func()
   if repr(func) == "sequence" {
-    return _glue(cont.children.map(_split-units).flatten())
+    return glue(cont.children.map(split-units).flatten())
   }
   if func == text {
-    return _split-text-element(cont, _split-units)
+    return split-text-element(cont, split-units)
   }
-  if _is-styled-text(cont) {
-    if _unit-text(cont) != none {
-      return _split-text-element(cont, _split-units)
+  if is-styled-text(cont) {
+    if unit-text(cont) != none {
+      return split-text-element(cont, split-units)
     }
     let fields = cont.fields()
     let inner-child = fields.remove("child")
     let styles = fields.remove("styles")
     let lbl = if "label" in fields { fields.remove("label") } else { none }
-    let pieces = if type(inner-child) == str { _split-string(inner-child) } else { _split-units(inner-child) }
+    let pieces = if type(inner-child) == str { split-string(inner-child) } else { split-units(inner-child) }
     if pieces.len() == 0 { return (cont,) }
-    if _has-block-unit(pieces) {
+    if has-block-unit(pieces) {
       return ((_riffle: "styled-open", func: func, styles: styles, fields: fields, label: lbl),) + pieces + ((_riffle: "styled-close"),)
     }
     let out = pieces.map(p => func(p, styles, ..fields))
@@ -284,31 +284,31 @@
       out.slice(0, out.len() - 1) + ([#out.last()#label(str(lbl))],)
     }
   }
-  if _is-splittable-block(cont) {
+  if is-splittable-block(cont) {
     let fields = cont.fields()
     let body = fields.remove("body")
     let lbl = if "label" in fields { fields.remove("label") } else { none }
-    let pieces = _split-units(body)
+    let pieces = split-units(body)
     if pieces.len() == 0 { return (cont,) }
     return ((_riffle: "block-open", fields: fields, label: lbl),) + pieces + ((_riffle: "block-close"),)
   }
-  if func in _transparent and cont.has("body") {
-    return _split-wrapper(cont, _split-units)
+  if func in transparent and cont.has("body") {
+    return split-wrapper(cont, split-units)
   }
   (cont,)
 }
 
-#let _join(units) = {
+#let join-units(units) = {
   if units.len() == 0 { return [] }
-  if not units.any(_is-marker) { return units.join() }
+  if not units.any(is-marker) { return units.join() }
   let stack = ((items: ()),)
   for u in units {
-    if _is-open-marker(u) {
+    if is-open-marker(u) {
       stack.push((frame: u, items: ()))
-    } else if _is-close-marker(u) {
+    } else if is-close-marker(u) {
       if stack.len() > 1 {
         let top = stack.pop()
-        let built = _wrap-frame(top.frame, if top.items.len() == 0 { [] } else { top.items.join() })
+        let built = wrap-frame(top.frame, if top.items.len() == 0 { [] } else { top.items.join() })
         stack.last().items.push(built)
       }
     } else {
@@ -317,7 +317,7 @@
   }
   while stack.len() > 1 {
     let top = stack.pop()
-    let built = _wrap-frame(top.frame, if top.items.len() == 0 { [] } else { top.items.join() })
+    let built = wrap-frame(top.frame, if top.items.len() == 0 { [] } else { top.items.join() })
     stack.last().items.push(built)
   }
   let root = stack.at(0).items

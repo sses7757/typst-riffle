@@ -1,7 +1,7 @@
 # riffle
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![手册](https://img.shields.io/badge/manual-Chinese%20%7C%20English-purple)](doc/manual-zh.pdf)
+[![MIT 许可证](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![中文与英文手册](https://img.shields.io/badge/manual-Chinese%20%7C%20English-purple)](doc/manual-zh.pdf)
 
 在页面中途把内容重排到新的页边距。
 
