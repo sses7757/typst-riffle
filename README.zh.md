@@ -16,13 +16,13 @@
 本包已发布在 Typst Universe：
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 ```
 
 ## 快速开始
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 
 #set page(margin: (inside: 1.75cm, outside: 6.45cm))
 #set par(first-line-indent: (amount: 2em, all: true), justify: true)
@@ -58,7 +58,7 @@
 
 - `content` *（content）*：要重排的内容。会识别段落分隔。
 - `columns` *（dictionary，默认 `(count: 1, gutter: 4%)`）*：转发给分栏排版。只有 `count`（int，默认 `1`）和 `gutter`（length，默认为重排宽度的 `4%`）有意义。
-- `margin` *（auto、length、dictionary 或 `"symmetric"`，默认 `auto`）*：要切换到的水平页边距——页边距字典（如 `(inside: 1cm, outside: 3cm)`）、单个长度（左右相等）、`"symmetric"`（把当前页面的 `min(inside, outside)` 用于两侧）或 `auto`（沿用当前页边距）。当前页面的上下页边距保持不变。
+- `margin` *（auto、length、dictionary 或 `"symmetric"`，默认 `auto`）*：要切换到的水平页边距——页边距字典（如 `(inside: 1cm, outside: 3cm)`）、单个长度（左右相等）、`"symmetric"`（把当前页面的 `min(inside, outside)` 用于两侧）或 `auto`（沿用当前页边距）。当前页面的上下页边距保持不变。当 `set-page-margin: true` 时，传入可静态确定的页边距（长度或字典）会让 `set page(...)` 在 `context` 之外执行，从而在配合 `outline` 或旁注包的多章长文档中避免收敛警告。
 - `footnote-style` *（none、dictionary 或 function）*：手动排版脚注条目的样式。`none` 沿用继承的默认样式；dictionary 对条目正文施加 `set text(...)`（可用键是 `text` 的参数，如 `size`、`fill`）；function 直接施加到条目正文。条目间距（`gap`、`indent`、`clearance`、`separator`）取自环境中的 `footnote.entry` 设置。
 - `set-page-margin` *（bool，默认 `true`）*：`true` 时用 `set page(...)` 切换*其后*页面的页边距，只有当前页由本包手工分栏（速度快、推荐，对任意 `count` 都适用）；`false` 时完全不使用 `set page(...)`，每页都由本包手工分栏、用内边距模拟页边距变化（速度较慢，但不改动文档的页面设置）。手工分页路径要求 `count: 1`：手工分页的页面无法在页面中途切换到多栏版式，其他 `count` 会触发断言。
 

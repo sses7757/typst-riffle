@@ -8,8 +8,8 @@
 #import "content.typ": _is-styled-text, _join, _rebuild-body, _transparent
 
 // Elements whose body should also be searched when pulling footnotes out of the
-// flow (footnotes may be nested in headings, e.g. in exercise descriptions).
-#let _fn-transparent = _transparent + (heading,)
+// flow (footnotes may be nested in headings or atomic blocks).
+#let _fn-transparent = _transparent + (heading, block)
 
 #let _fn-num(fmt, n) = numbering(fmt, n)
 

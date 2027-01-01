@@ -29,13 +29,13 @@ the layout changes course.
 The package is available on Typst Universe:
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 ```
 
 ## Quick start
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 
 #set page(margin: (inside: 1.75cm, outside: 6.45cm))
 #set par(first-line-indent: (amount: 2em, all: true), justify: true)
@@ -79,7 +79,10 @@ One function covers every direction:
   `(inside: 1cm, outside: 3cm)`, a plain length for equal left/right margins,
   `"symmetric"` for `min(inside, outside)` of the current page on both sides, or
   `auto` to inherit the current margin. The top and bottom margins of the current
-  page are preserved.
+  page are preserved. When `set-page-margin: true`, passing a statically known
+  margin (a length or dictionary) lets `set page(...)` execute outside `context`,
+  which avoids layout convergence warnings in long multi-chapter documents with
+  `outline` or margin-note packages.
 - `footnote-style` *(none, dictionary, or function)*: styling for the manually
   laid-out footnote entries. `none` keeps the inherited defaults, a dictionary is
   applied as `set text(...)` to the body of each entry (so it takes `text`'s

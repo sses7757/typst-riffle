@@ -38,7 +38,7 @@
   #v(0.3em)
   #text(size: 14pt)[Reflow content into new margins in the middle of a page] \
   #v(0.3em)
-  #text(size: 11pt)[Manual · version 0.2.1]
+  #text(size: 11pt)[Manual · version 0.2.2]
 ]
 
 #v(2em)
@@ -81,7 +81,7 @@ geometry and position itself.
 The package is available on Typst Universe:
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 ```
 
 = Requirements
@@ -128,7 +128,10 @@ page before the content.
     sides,
   - `auto`, which inherits the current page margin.
   Only the horizontal margins are taken from this value; the top and bottom
-  margins of the current page are preserved.
+  margins of the current page are preserved. When `set-page-margin: true`,
+  passing a statically known margin (a length or dictionary) lets
+  `set page(...)` execute outside `context`, avoiding convergence warnings in
+  long multi-chapter documents with `outline` or margin-note packages.
 - `footnote-style` *(none, dictionary or function, default `none`)*: styling for
   the manually laid-out footnote entries.
   - `none`: the inherited defaults,

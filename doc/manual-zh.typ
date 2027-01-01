@@ -42,7 +42,7 @@
   #v(0.3em)
   #text(size: 14pt)[在页面中途把内容重排到新的页边距] \
   #v(0.3em)
-  #text(size: 11pt)[手册 · 版本 0.2.1]
+  #text(size: 11pt)[手册 · 版本 0.2.2]
 ]
 
 #v(2em)
@@ -75,7 +75,7 @@
 本包已发布在 Typst Universe：
 
 ```typ
-#import "@preview/riffle:0.2.1": margin-reflow
+#import "@preview/riffle:0.2.2": margin-reflow
 ```
 
 = 使用要求
@@ -111,7 +111,7 @@
   - 单个长度，此时左右页边距相等；
   - `"symmetric"`：把当前页面的 `min(inside, outside)` 用于两侧；
   - `auto`：沿用当前页边距。
-  只取其中的水平页边距；当前页面的上下页边距保持不变。
+  只取其中的水平页边距；当前页面的上下页边距保持不变。当 `set-page-margin: true` 时，传入可静态确定的页边距（长度或字典）会让 `set page(...)` 在 `context` 之外执行，从而在配合 `outline` 或旁注包的多章长文档中避免收敛警告。
 - `footnote-style` *（none、dictionary 或 function，默认 `none`）*：手动排版脚注条目的样式。
   - `none`：沿用继承的默认样式；
   - dictionary：对每个条目的正文施加 `set text(...)`，因此可用的键是 `text` 的参数（`size`、`fill`、`style` 等）；

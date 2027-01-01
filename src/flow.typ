@@ -1,19 +1,218 @@
 // The public flow functions.
 
-#import "content.typ": _join, _split-units
-#import "geometry.typ": _calc-content-dims, _ends-block, _get-fli, _get-padding, _page-block, _page-split
+#import "content.typ": _is-close-marker, _is-open-marker, _join, _open-frames, _split-units
+#import "geometry.typ": (
+  _calc-content-dims,
+  _ends-block-before,
+  _get-padding,
+  _has-visible-content,
+  _page-block,
+  _page-split,
+  _starts-block,
+  _starts-block-at,
+  _static-horizontal-margin,
+)
 #import "footnotes.typ": _fn-area, _fn-rewrite-all, _fn-scan
+
+#let _empty-spacer = pad(rest: 0pt, block(width: 0pt, height: 0pt, above: 0pt, below: 0pt, spacing: 0pt))
 
 #let _no-indent(cont) = {
   set par(first-line-indent: 0em)
   cont
 }
 
+// Join remaining units for native Typst pagination (`set-page-margin: true`),
+// cancelling `first-line-indent` on ONLY the first continued paragraph when
+// `cont` is true. Using a scoped `set par(first-line-indent: 0em)` avoids
+// negative `h(-amt)` leaking into the left margin on single-paragraph columns.
+#let _join-left(units, cont) = {
+  if not cont or units.len() == 0 {
+    return _join(units)
+  }
+  let start = 0
+  while start < units.len() and _is-open-marker(units.at(start)) {
+    start += 1
+  }
+  let end = start
+  while end < units.len() {
+    let u = units.at(end)
+    if _is-open-marker(u) or _is-close-marker(u) or _starts-block(u) {
+      break
+    }
+    end += 1
+  }
+  if end <= start {
+    return _join(units)
+  }
+  let first-para = _no-indent(_join(units.slice(start, end)))
+  _join(units.slice(0, start) + (first-para,) + units.slice(end))
+}
+
 #let _rebuild-columns(fields, body) = {
   let count = if "count" in fields { fields.remove("count") } else { 2 }
-  if count == 2 { columns(count, body, ..fields) } else {
+  if count > 1 { columns(count, body, ..fields) } else {
     body
   }
+}
+
+#let _validate-page() = {
+  assert(type(page.height) == length and type(page.width) == length, message: "page dimension cannot be auto")
+  if type(page.margin) == dictionary {
+    if "inside" in page.margin {
+      assert("outside" in page.margin, message: "page margin should have both inside & outside or none")
+    } else if "left" in page.margin {
+      assert("right" in page.margin, message: "page margin should have both left & right or none")
+    }
+  }
+}
+
+#let _make-fn-entry(footnote-style) = {
+  let fn-entry = (
+    gap: footnote.entry.gap,
+    indent: footnote.entry.indent,
+    clearance: footnote.entry.clearance,
+    separator: footnote.entry.separator,
+  )
+  if footnote-style == none {
+    fn-entry + (style: (:))
+  } else if type(footnote-style) == dictionary or type(footnote-style) == function {
+    fn-entry + (style: footnote-style)
+  } else {
+    panic("footnote-style is of unexptected type")
+  }
+}
+
+// Find the matching `"open"` anchor placed immediately before the current
+// `margin-reflow` call, skipping any balanced nested `"open"`/`"close"` pairs.
+#let _find-open-anchor() = {
+  let anchors = query(selector(<_riffle_anchor>).before(here()))
+  let depth = 0
+  let i = anchors.len() - 1
+  while i >= 0 {
+    let m = anchors.at(i)
+    if m.value == "close" {
+      depth += 1
+    } else if m.value == "open" {
+      if depth == 0 {
+        return m.location()
+      }
+      depth -= 1
+    }
+    i -= 1
+  }
+  none
+}
+
+#let _split-one-page(
+  units-ori,
+  avail-y,
+  pn,
+  fn-base,
+  column-params,
+  fn-entry,
+  width,
+  pad-required,
+  allow-empty: false,
+  cont: false,
+) = {
+  if allow-empty and avail-y <= 0pt {
+    return (body: none, left: units-ori, included: 0, consumed: 0, cont: cont)
+  }
+  let fns = _fn-scan(units-ori, fn-base)
+  let units-rw = _fn-rewrite-all(units-ori, fns)
+  let reserve = 0pt
+  let limit = none
+  let included = 0
+  let j = 0
+  // Find suitable footnote(s) whose reference unit fits on this page.
+  while j < fns.notes.len() {
+    let gu = fns.unit-of-note.at(j)
+    if gu >= units-ori.len() { break }
+    let h = (
+      measure(
+        _fn-area(fns.notes.slice(0, j + 1), entry: fn-entry),
+        width: width,
+      ).height
+        + 0.5pt
+    )
+    let try = _page-split(
+      column-params,
+      units-rw,
+      width,
+      avail-y - h,
+      allow-empty: allow-empty,
+      cont: cont,
+    )
+    if h < avail-y and try.consumed >= gu + 1 {
+      reserve = h
+      included = j + 1
+      j += 1
+    } else {
+      limit = gu
+      break
+    }
+  }
+  // Split page and compose page body with footnote area.
+  let r = _page-split(
+    column-params,
+    units-rw,
+    width,
+    avail-y - reserve,
+    max-units: limit,
+    allow-empty: allow-empty,
+    cont: cont,
+  )
+  let consumed = r.consumed
+  // Keep footnote inclusion strictly inside `consumed` (orphan-heading
+  // rollback under `max-units: limit` may have moved a footnote-bearing
+  // heading to the next page).
+  let shrunk = false
+  while included > 0 and fns.unit-of-note.at(included - 1) >= consumed {
+    included -= 1
+    shrunk = true
+  }
+  let area = if included > 0 {
+    _fn-area(fns.notes.slice(0, included), entry: fn-entry)
+  } else {
+    none
+  }
+  if shrunk {
+    reserve = if area != none {
+      measure(area, width: width).height + 0.5pt
+    } else {
+      0pt
+    }
+  }
+  let body = if consumed > 0 {
+    _get-padding(pad-required, pn)(_page-block(
+      column-params,
+      r.chunks,
+      width,
+      avail-y,
+      area: area,
+      reserve: reserve,
+    ))
+  } else {
+    none
+  }
+  // Build remaining units: reopen any frames split across the boundary and
+  // track whether the next page resumes mid-paragraph.
+  let (left-units, next-cont) = if consumed == 0 {
+    (units-ori, cont)
+  } else if consumed >= units-ori.len() {
+    ((), false)
+  } else {
+    let tail = units-ori.slice(consumed)
+    if not _has-visible-content(tail) {
+      ((), false)
+    } else {
+      let reopened = _open-frames(units-ori.slice(0, consumed))
+      let is-end = _ends-block-before(units-ori, consumed)
+      let next-block = _starts-block-at(units-ori, consumed)
+      (reopened + tail, not is-end and not next-block)
+    }
+  }
+  (body: body, left: left-units, included: included, consumed: consumed, cont: next-cont)
 }
 
 /// Reflows `content` into (a)symmetric one- or two-column pages when it begins partway down an (a)symmetric page, without starting a new page.
@@ -28,7 +227,7 @@
 ///
 /// == Example
 /// ```typ
-/// #import "@preview/riffle:0.2.1": margin-reflow
+/// #import "@preview/riffle:0.2.2": margin-reflow
 ///
 /// #lorem(60) // occupies the top of the current asymmetric page
 ///
@@ -76,165 +275,208 @@
   /// Example: `false`.
   /// -> bool
   set-page-margin: true,
-) = context {
-  // check use condition
-  assert(type(page.height) == length and type(page.width) == length, message: "page dimension cannot be auto")
-  if type(page.margin) == dictionary {
-    if "inside" in page.margin {
-      assert("outside" in page.margin, message: "page margin should have both inside & outside or none")
-    } else if "left" in page.margin {
-      assert("right" in page.margin, message: "page margin should have both left & right or none")
-    }
-  }
-
-  // check arguments
+) = {
+  // Check arguments statically before entering `context`.
   assert(type(columns) == dictionary, message: "columns should be a dictionary")
   let column-params = columns
   if "count" not in column-params { column-params.insert("count", 1) }
   assert(column-params.count == 1 or set-page-margin, message: "cannot use set-page-margin == false when # columns > 1")
-  let fn-entry = (
-    gap: footnote.entry.gap,
-    indent: footnote.entry.indent,
-    clearance: footnote.entry.clearance,
-    separator: footnote.entry.separator,
+  assert(
+    footnote-style == none or type(footnote-style) == dictionary or type(footnote-style) == function,
+    message: "footnote-style is of unexptected type",
   )
-  if footnote-style == none {
-    fn-entry += (style: (:))
-  } else if type(footnote-style) == dictionary or type(footnote-style) == function {
-    fn-entry += (style: footnote-style)
-  } else {
-    panic("footnote-style is of unexptected type")
-  }
 
-  // get page dim
-  let dims = (width: page.width, height: page.height)
-  let pos = here().position()
-  let (current-y, target-margin, pad-required, width) = _calc-content-dims(margin)
-  let at-top = pos.y > 0pt and pos.y <= current-y.top + 1pt
+  let static-margin = if set-page-margin { _static-horizontal-margin(margin) } else { none }
 
-  // special case 1: at top & set page
-  if at-top and set-page-margin {
-    return {
-      set page(margin: target-margin)
-      _rebuild-columns(column-params, content)
-    }
-  }
-
-  // define split page function
-  let split-one-page(units-ori, avail-y, pn, fn-base) = {
-    let fns = _fn-scan(units-ori, fn-base)
-    let units-rw = _fn-rewrite-all(units-ori, fns)
-    let reserve = 0pt
-    let limit = none
-    let included = 0
-    let j = 0
-    // find suitable footnote(s)
-    while j < fns.notes.len() {
-      let gu = fns.unit-of-note.at(j)
-      if gu >= units-ori.len() { break }
-      let h = (
-        measure(
-          _fn-area(fns.notes.slice(0, j + 1), entry: fn-entry),
-          width: width,
-        ).height
-          + 0.5pt
+  // Fast static-margin path: keep `set page(margin: ...)` outside `context`
+  // so repeated sequential calls across chapters do not introduce cross-pass
+  // layout barriers that prevent Typst from converging within 5 attempts.
+  if static-margin != none {
+    [#metadata("open")<_riffle_anchor>]
+    context {
+      _validate-page()
+      let anchor-loc = _find-open-anchor()
+      if anchor-loc == none { return _empty-spacer }
+      let fn-entry = _make-fn-entry(footnote-style)
+      let dims = (width: page.width, height: page.height)
+      let pos = anchor-loc.position()
+      let (current-y, _, pad-required, width) = _calc-content-dims(margin)
+      let at-top = pos.y <= current-y.top + 1pt
+      if at-top { return none }
+      let ori-units = _split-units(content)
+      if ori-units.len() == 0 { return none }
+      let page-avail = dims.height - current-y.bottom - pos.y
+      let page-num = anchor-loc.page()
+      let footnote-base = counter(footnote).at(anchor-loc).first()
+      let res = _split-one-page(
+        ori-units,
+        page-avail,
+        page-num,
+        footnote-base,
+        column-params,
+        fn-entry,
+        width,
+        pad-required,
+        allow-empty: true,
       )
-      let try = _page-split(column-params, units-rw, width, avail-y - h)
-      if h < avail-y and try.consumed >= gu + 1 {
-        reserve = h
-        included = j + 1
-        j += 1
-      } else {
-        limit = gu
-        break
+      if res.consumed > 0 { res.body } else { _empty-spacer }
+    }
+    {
+      set page(margin: static-margin)
+      context {
+        _validate-page()
+        let anchor-loc = _find-open-anchor()
+        if anchor-loc == none {
+          return _rebuild-columns(column-params, content)
+        }
+        let fn-entry = _make-fn-entry(footnote-style)
+        let dims = (width: page.width, height: page.height)
+        let pos = anchor-loc.position()
+        let (current-y, _, pad-required, width) = _calc-content-dims(margin)
+        let at-top = pos.y <= current-y.top + 1pt
+        if at-top {
+          return _rebuild-columns(column-params, content)
+        }
+        let ori-units = _split-units(content)
+        if ori-units.len() == 0 { return none }
+        let page-avail = dims.height - current-y.bottom - pos.y
+        let page-num = anchor-loc.page()
+        let footnote-base = counter(footnote).at(anchor-loc).first()
+        let res = _split-one-page(
+          ori-units,
+          page-avail,
+          page-num,
+          footnote-base,
+          column-params,
+          fn-entry,
+          width,
+          pad-required,
+          allow-empty: true,
+        )
+        if res.left.len() > 0 {
+          _rebuild-columns(column-params, _join-left(res.left, res.cont))
+        }
       }
     }
-    let area = if included > 0 {
-      _fn-area(fns.notes.slice(0, included), entry: fn-entry)
-    } else {
-      none
-    }
-    // split page and compose page body with footnote
-    let r = _page-split(
-      column-params,
-      units-rw,
-      width,
-      avail-y - reserve,
-      max-units: limit,
-    )
-    let body = r.chunks
-    let consumed = r.consumed
-    body = _get-padding(pad-required, pn)(_page-block(
-      column-params,
-      body,
-      width,
-      avail-y,
-      area: area,
-      reserve: reserve,
-    ))
-    // remove first line indent if necessary and return
-    let (amt, all) = _get-fli()
-    let _is-end = _ends-block(units-ori.at(consumed - 1))
-    if consumed > 0 and units-ori.len() > consumed and not _is-end and all and amt != 0pt {
-      units-ori = (h(-amt),) + units-ori.slice(consumed)
-    } else {
-      units-ori = units-ori.slice(consumed)
-    }
-    return (body, units-ori, included)
-  }
-
-  // start reflow for first page
-  let ori-units = _split-units(content)
-  let page-avail = dims.height - current-y.bottom - pos.y
-  let page-num = here().page()
-  let footnote-base = counter(footnote).get().first()
-  let (page-body, left-units, footnote-included) = split-one-page(ori-units, page-avail, page-num, footnote-base)
-
-  // special case 2: set page
-  if set-page-margin {
-    return {
-      page-body
-      if left-units.len() > 0 {
-        set page(margin: target-margin)
-        _rebuild-columns(column-params, _join(left-units))
-      }
-    }
-  }
-
-  // otherwise, reflow middle pages
-  let _get-page-parts(p) = if "children" in p.body.body.fields() and p.body.body.children.len() > 2 {
-    (p.body.body.children.at(0), p.body.body.children.slice(2).join())
+    [#metadata("close")<_riffle_anchor>]
   } else {
-    (p.body.body, [])
-  }
-  let (page-main, page-footer) = _get-page-parts(page-body)
-  let page-y = measure(page-main, width: width).height + measure(page-footer, width: width).height
-  while page-y >= page-avail - (1em + par.leading).to-absolute() {
-    page-body // print current page
-    page-num += 1 // increase page number
-    footnote-base += footnote-included
-    page-avail = dims.height - current-y.top - current-y.bottom
-    (page-body, left-units, footnote-included) = split-one-page(left-units, page-avail, page-num, footnote-base)
-    (page-main, page-footer) = _get-page-parts(page-body)
-    page-y = measure(page-main, width: width).height + measure(page-footer, width: width).height
-  }
+    context {
+      _validate-page()
+      let fn-entry = _make-fn-entry(footnote-style)
+      let dims = (width: page.width, height: page.height)
+      let pos = here().position()
+      let (current-y, target-margin, pad-required, width) = _calc-content-dims(margin)
+      let at-top = pos.y > 0pt and pos.y <= current-y.top + 1pt
 
-  // reflow last page
-  let (last-main, last-footer) = _get-page-parts(page-body)
-  let last-page-setting = page-body.fields()
-  let _ = last-page-setting.remove("body")
-  pad(..last-page-setting, last-main) // print last main text
-  if last-footer != [] {
-    figure(
-      caption: none,
-      gap: 0pt,
-      kind: "footnote",
-      numbering: none,
-      placement: bottom,
-      scope: "parent",
-      supplement: none,
-      outlined: false,
-      align(start, last-footer),
-    )
+      // Special case 1: at top & set page
+      if at-top and set-page-margin {
+        if margin == auto {
+          return {
+            _rebuild-columns(column-params, content)
+            pagebreak(weak: true)
+          }
+        }
+        return {
+          set page(margin: target-margin)
+          _rebuild-columns(column-params, content)
+        }
+      }
+
+      // Start reflow for first page
+      let ori-units = _split-units(content)
+      if ori-units.len() == 0 { return none }
+      let page-avail = dims.height - current-y.bottom - pos.y
+      let page-num = here().page()
+      let footnote-base = counter(footnote).get().first()
+      let res = _split-one-page(
+        ori-units,
+        page-avail,
+        page-num,
+        footnote-base,
+        column-params,
+        fn-entry,
+        width,
+        pad-required,
+        allow-empty: not at-top,
+      )
+
+      // Special case 2: set page
+      if set-page-margin {
+        return {
+          if res.consumed > 0 { res.body } else { _empty-spacer }
+          if res.left.len() > 0 {
+            if margin == auto {
+              pagebreak(weak: true)
+              _rebuild-columns(column-params, _join-left(res.left, res.cont))
+              pagebreak(weak: true)
+            } else {
+              set page(margin: target-margin)
+              _rebuild-columns(column-params, _join-left(res.left, res.cont))
+            }
+          }
+        }
+      }
+
+      // Otherwise (`set-page-margin: false`), reflow middle pages until all
+      // remaining units have been consumed.
+      let _get-page-parts(p) = if "children" in p.body.body.fields() and p.body.body.children.len() > 2 {
+        (p.body.body.children.at(0), p.body.body.children.slice(2).join())
+      } else {
+        (p.body.body, [])
+      }
+      let page-body = res.body
+      let left-units = res.left
+      let footnote-included = res.included
+      let consumed = res.consumed
+      let next-cont = res.cont
+      while left-units.len() > 0 {
+        if consumed > 0 {
+          page-body
+        } else {
+          pagebreak(weak: true)
+        }
+        page-num += 1
+        footnote-base += footnote-included
+        page-avail = dims.height - current-y.top - current-y.bottom
+        let next = _split-one-page(
+          left-units,
+          page-avail,
+          page-num,
+          footnote-base,
+          column-params,
+          fn-entry,
+          width,
+          pad-required,
+          allow-empty: false,
+          cont: next-cont,
+        )
+        page-body = next.body
+        left-units = next.left
+        footnote-included = next.included
+        consumed = next.consumed
+        next-cont = next.cont
+        if consumed == 0 { break }
+      }
+
+      // Reflow last page
+      if page-body == none { return none }
+      let (last-main, last-footer) = _get-page-parts(page-body)
+      let last-page-setting = page-body.fields()
+      let _ = last-page-setting.remove("body")
+      pad(..last-page-setting, last-main)
+      if last-footer != [] {
+        figure(
+          caption: none,
+          gap: 0pt,
+          kind: "footnote",
+          numbering: none,
+          placement: bottom,
+          scope: "parent",
+          supplement: none,
+          outlined: false,
+          pad(..last-page-setting, align(start, last-footer)),
+        )
+      }
+    }
   }
 }
