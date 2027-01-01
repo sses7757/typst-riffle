@@ -60,7 +60,7 @@ width, right where it appears, and the following pages use symmetric margins.
 
 One function covers every direction:
 
-```typ
+```typ ignore
 #margin-reflow(
   content,
   columns: (count: 1, gutter: 4%),
@@ -139,6 +139,7 @@ reflowed content.
   `cjk-unbreak`:
 
   ```typ
+  #import "@preview/riffle:0.2.2": margin-reflow
   #import "@preview/cjk-unbreak:0.2.3": remove-cjk-break-space
 
   #margin-reflow(

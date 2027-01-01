@@ -46,7 +46,7 @@
 
 所有方向都由同一个函数完成：
 
-```typ
+```typ ignore
 #margin-reflow(
   content,
   columns: (count: 1, gutter: 4%),
@@ -84,6 +84,7 @@
 - **处理内容的包**应在把内容传入*之前*先应用到内容上，因为本函数会拆分并重建内容。例如与 `cjk-unbreak` 连用：
 
   ```typ
+  #import "@preview/riffle:0.2.2": margin-reflow
   #import "@preview/cjk-unbreak:0.2.3": remove-cjk-break-space
 
   #margin-reflow(
