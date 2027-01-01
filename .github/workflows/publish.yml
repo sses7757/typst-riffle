@@ -1,0 +1,120 @@
+name: Publish to typst-packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Optional branch name in typst-packages (default: <name>-<version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY_UPSTREAM: typst/packages
+  REGISTRY_FORK: sses7757/typst-packages
+  FORK_OWNER: sses7757
+  FORK_REPO: typst-packages
+  PACKAGE_NAMESPACE: preview
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check TYPST_PACKAGES_TOKEN secret
+        env:
+          TYPST_PACKAGES_TOKEN: ${{ secrets.TYPST_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$TYPST_PACKAGES_TOKEN" ]; then
+            echo "::error::Secret TYPST_PACKAGES_TOKEN is not set. Create a Fine-grained PAT with Contents (Read and write) on ${REGISTRY_FORK} and add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout package repository
+        uses: actions/checkout@v4
+        with:
+          path: package-src
+
+      - name: Read and validate package metadata
+        id: meta
+        env:
+          EXPECTED_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          INPUT_BRANCH: ${{ inputs.branch || '' }}
+        run: |
+          python3 package-src/.github/package.py \
+            --src package-src \
+            --meta-only \
+            --expected-tag "$EXPECTED_TAG" \
+            --branch "$INPUT_BRANCH" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Sync fork main with upstream
+        env:
+          GH_TOKEN: ${{ secrets.TYPST_PACKAGES_TOKEN }}
+        run: |
+          gh api -X POST "repos/${REGISTRY_FORK}/merge-upstream" -f branch=main
+
+      - name: Checkout typst-packages fork (sparse & treeless)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.REGISTRY_FORK }}
+          ref: main
+          token: ${{ secrets.TYPST_PACKAGES_TOKEN }}
+          path: typst-packages
+          fetch-depth: 1
+          filter: tree:0
+          sparse-checkout: |
+            packages/${{ env.PACKAGE_NAMESPACE }}/${{ steps.meta.outputs.name }}
+          sparse-checkout-cone-mode: true
+
+      - name: Bundle package files
+        env:
+          PKG_NAME: ${{ steps.meta.outputs.name }}
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          TARGET_DIR="typst-packages/packages/${PACKAGE_NAMESPACE}/${PKG_NAME}/${PKG_VERSION}"
+          if [ -d "$TARGET_DIR" ]; then
+            echo "::error::${PKG_NAME}:${PKG_VERSION} already exists on ${REGISTRY_UPSTREAM} main. Published versions are immutable; bump version in typst.toml first."
+            exit 1
+          fi
+
+          python3 package-src/.github/package.py \
+            --src package-src \
+            --dest "$TARGET_DIR"
+
+      - name: Commit and push release branch to fork
+        env:
+          PKG_NAME: ${{ steps.meta.outputs.name }}
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.meta.outputs.branch }}
+          TARGET_REL: packages/${{ env.PACKAGE_NAMESPACE }}/${{ steps.meta.outputs.name }}/${{ steps.meta.outputs.version }}
+        run: |
+          cd typst-packages
+          git config user.name "${{ github.actor }}"
+          git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+
+          git checkout -B "$RELEASE_BRANCH"
+          git add -- "$TARGET_REL"
+          git status --short
+          git commit -m "${PKG_NAME}:${PKG_VERSION}"
+          git push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
+
+      - name: Write summary with PR link
+        env:
+          PKG_NAME: ${{ steps.meta.outputs.name }}
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_BRANCH: ${{ steps.meta.outputs.branch }}
+        run: |
+          PR_URL="https://github.com/${REGISTRY_UPSTREAM}/compare/main...${FORK_OWNER}:${FORK_REPO}:${RELEASE_BRANCH}?expand=1&title=${PKG_NAME}:${PKG_VERSION}"
+          {
+            echo "### Published \`${PKG_NAME}:${PKG_VERSION}\` to \`${REGISTRY_FORK}\`"
+            echo ""
+            echo "- **Branch:** [\`${RELEASE_BRANCH}\`](https://github.com/${REGISTRY_FORK}/tree/${RELEASE_BRANCH})"
+            echo "- **Package path:** \`packages/${PACKAGE_NAMESPACE}/${PKG_NAME}/${PKG_VERSION}\`"
+            echo "- **Open Pull Request:** [Create PR to \`${REGISTRY_UPSTREAM}\`](${PR_URL})"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Open PR: ${PR_URL}"
